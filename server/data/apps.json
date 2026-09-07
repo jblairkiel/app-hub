@@ -1,5 +1,13 @@
 [
   {
+    "id": "kiel-consulting",
+    "name": "Kiel Consulting",
+    "url": "https://jblairkiel.com",
+    "description": "Cross-domain problem solving powered by AI-augmented analysis, rigorous investigation, and independent thinking.",
+    "category": "Business",
+    "icon": "💼"
+  },
+  {
     "id": "capshaw-dashboard",
     "name": "Capshaw Dashboard",
     "url": "https://capshaw.jblairkiel.com",
@@ -8,11 +16,19 @@
     "icon": "📋"
   },
   {
-    "id": "example-app",
-    "name": "Example App — replace me",
-    "url": "https://example.jblairkiel.com",
-    "description": "This is a placeholder. Edit server/data/apps.json to add your real apps, then remove this entry.",
-    "category": "Examples",
-    "icon": "🧩"
+    "id": "curiosity-corner",
+    "name": "Curiosity Corner",
+    "url": "https://edu.jblairkiel.com",
+    "description": "A kid-friendly gallery of interactive games and visualizations for math, science, reading, and history.",
+    "category": "Education",
+    "icon": "🌈"
+  },
+  {
+    "id": "retirement-calculator",
+    "name": "Retirement Calculator",
+    "url": "https://retirement.jblairkiel.com",
+    "description": "Plan and project retirement savings and income.",
+    "category": "Finance",
+    "icon": "💰"
   }
 ]
