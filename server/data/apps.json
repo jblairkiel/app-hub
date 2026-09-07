@@ -1,0 +1,18 @@
+[
+  {
+    "id": "capshaw-dashboard",
+    "name": "Capshaw Dashboard",
+    "url": "https://capshaw.jblairkiel.com",
+    "description": "Job assignments, attendance, sermons, and Bible class tools for Capshaw Church of Christ.",
+    "category": "Church",
+    "icon": "📋"
+  },
+  {
+    "id": "example-app",
+    "name": "Example App — replace me",
+    "url": "https://example.jblairkiel.com",
+    "description": "This is a placeholder. Edit server/data/apps.json to add your real apps, then remove this entry.",
+    "category": "Examples",
+    "icon": "🧩"
+  }
+]
