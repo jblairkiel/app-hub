@@ -16,7 +16,10 @@ export default function AppCard({ app }) {
         <h3 className="font-medium text-slate-100 group-hover:text-white">{app.name}</h3>
         <p className="mt-1 text-sm text-slate-400">{app.description}</p>
       </div>
-      <span className="mt-auto text-xs text-slate-500">{new URL(app.url).hostname}</span>
+      <span className="mt-auto text-xs text-slate-500">
+        {new URL(app.url).hostname}
+        {app.discovered && <span className="ml-2 text-amber-400/80">found in nginx</span>}
+      </span>
     </a>
   );
 }

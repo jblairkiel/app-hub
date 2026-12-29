@@ -8,17 +8,23 @@ A lightweight portal listing every app on `*.jblairkiel.com`, served at `apps.jb
 |---|---|
 | Frontend | React 18, Vite, Tailwind CSS |
 | Backend | Node.js, Express |
-| Data | A single JSON file (`server/data/apps.json`) — no database |
-| Process manager | PM2 (production) |
-| CI/CD | GitHub Actions → DigitalOcean via SSH |
+| Data | JSON files plus the droplet's nginx sites — no database |
+| Runtime | One Docker container (image on GHCR), behind nginx |
+| CI/CD | GitHub Actions → build and check the image → GHCR → DigitalOcean via SSH |
 
-There's no database and no auth — this is intentionally the lightest version of the pattern used by [`capshaw_dashboard`](../capshaw_dashboard). The backend's only job is to serve `apps.json` merged with live health-check status.
+There's no database and no auth — this is intentionally the lightest version of the pattern used by [`capshaw_dashboard`](../capshaw_dashboard). The backend's only job is to serve the app list merged with live health-check status.
 
 ---
 
-## Adding an app to the portal
+## Where the app list comes from
 
-Edit [`server/data/apps.json`](server/data/apps.json) and add an entry:
+The server builds the list fresh on every page load and every press of **Refresh**, from three places. Nothing needs a rebuild or restart.
+
+1. **[`server/data/apps.json`](server/data/apps.json)** — the list in the repo, baked into the image. Edit it and push; the deploy ships it.
+2. **`~/apps/app-hub/data/apps.json` on the droplet** (optional, `APPS_FILE` inside the container). Entries here add to the repo list, or override an entry with the same `id` (only the fields you give change). Add `"hidden": true` to hide one. If the file doesn't exist, nothing changes.
+3. **The droplet's nginx sites** (`NGINX_SITES_DIR`). Every `server_name` under `DISCOVERY_DOMAINS` (default `jblairkiel.com`) that no entry above already covers shows up under **New on the server**, with a name made from the subdomain. So a new app appears as soon as its nginx site is enabled. To give it a proper name, description, category and icon, add an entry for its URL to either file; to hide it, add `{ "id": "…", "url": "https://…", "hidden": true }`.
+
+An entry looks like this:
 
 ```json
 {
@@ -31,11 +37,11 @@ Edit [`server/data/apps.json`](server/data/apps.json) and add an entry:
 }
 ```
 
-- `id` must be unique — it's used to key the health-check cache.
-- `category` groups apps on the page; new category names just work, no code changes needed.
+- `id` must be unique — it keys the health-check cache and overrides.
+- `category` groups apps on the page; new category names just work.
 - `icon` is any emoji (or leave it out for a default 🔗).
 
-In production the server re-reads `apps.json` on every API request, so an edit takes effect immediately — no restart required. Locally, just save the file and refresh the page.
+The page re-fetches the list every 30s. **Refresh** (`POST /api/apps/refresh`) re-reads all three sources and re-checks every app's status straight away; it pings at most once every 10s however often it's pressed.
 
 ---
 
@@ -49,7 +55,7 @@ In production the server re-reads `apps.json` on every API request, so an edit t
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 22+
 
 ### Setup
 
@@ -93,15 +99,17 @@ app-hub/
 ├── server/
 │   ├── index.js              # Express entry point
 │   ├── lib/
+│   │   ├── appList.js        # Builds the list: apps.json + server file + nginx
 │   │   └── healthCheck.js    # Periodic up/down checks, in-memory cache
 │   ├── routes/
-│   │   └── apps.js           # GET /api/apps — apps.json + live status
+│   │   └── apps.js           # GET /api/apps, POST /api/apps/refresh
 │   ├── data/
 │   │   └── apps.json         # <-- edit this to add/remove apps
 │   └── tests/
-├── ecosystem.config.js       # PM2 production config
+├── Dockerfile / docker-compose.yml
+├── deploy/nginx/app-hub.conf # nginx site for apps.jblairkiel.com
 ├── .github/workflows/
-│   └── ci-cd.yml             # Test + deploy pipeline
+│   └── ci-cd.yml             # Test, image, deploy pipeline
 └── package.json
 ```
 
@@ -109,90 +117,53 @@ app-hub/
 
 ## Production Deployment
 
-### First-time server setup
+app-hub runs as a container on the same droplet as capshaw-dashboard, mandate and mhs, listening on `127.0.0.1:3030` (capshaw 3001, mandate 3010, mhs 3020). nginx terminates HTTPS for `apps.jblairkiel.com` and proxies to it.
 
-These steps only need to be done once on the DigitalOcean droplet (same droplet as your other `*.jblairkiel.com` apps).
+### CI/CD
 
-```bash
-sudo mkdir -p /var/www/app-hub
-sudo chown $USER /var/www/app-hub
-git clone git@github.com:jblairkiel/app-hub.git /var/www/app-hub
-cd /var/www/app-hub
+Every push to `main`:
 
-npm ci --omit=dev
-cd client && npm ci && npm run build && cd ..
-
-echo "NODE_ENV=production" > .env
-echo "PORT=3002" >> .env
-echo "HEALTH_CHECK_INTERVAL_MS=60000" >> .env
-
-pm2 start ecosystem.config.js --env production
-pm2 save
-```
-
-**nginx config** (`/etc/nginx/sites-available/app-hub`):
-
-```nginx
-server {
-    server_name apps.jblairkiel.com;
-
-    location / {
-        proxy_pass http://localhost:3002;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
-
-```bash
-sudo ln -s /etc/nginx/sites-available/app-hub /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-
-# SSL
-sudo certbot --nginx -d apps.jblairkiel.com
-```
-
-### CI/CD (automatic deploys)
-
-Every push to `main` triggers the GitHub Actions pipeline:
-
-1. **Test job** — runs Jest (server) on Node 20
-2. **Deploy job** (only on `main` push, only if tests pass) — SSHs into the droplet and runs:
-   - `git pull origin main`
-   - `npm ci --omit=dev`
-   - `cd client && npm ci && npm run build`
-   - `pm2 restart ecosystem.config.js --env production`
+1. **Tests and build** — Jest server tests, then a Vite build of the page.
+2. **Container image** — builds the image, starts it with a stand-in nginx folder and apps file, checks it reports healthy, serves the page and the list (including a discovered host), and runs as the `node` user. On `main` it's published to `ghcr.io/jblairkiel/app-hub:<sha>` and `:main`.
+3. **Deploy** — copies `docker-compose.yml` to `~/apps/app-hub`, pulls the new image, starts it, waits for healthy, and rolls back to the previous image if it isn't. Skipped with a warning until the secrets below exist.
 
 #### Required GitHub Secrets
 
 | Secret | Value |
 |---|---|
 | `DO_HOST` | Droplet IP or hostname |
-| `DO_USER` | SSH username |
-| `DO_SSH_KEY` | Full private key content (ed25519 recommended) |
+| `DO_USER` | SSH username (must be able to run `docker`) |
+| `DO_SSH_KEY` | Full private key content |
 
-If you already set these up for `capshaw_dashboard`, the same key/secrets work here as long as it has access to `/var/www/app-hub` on the same droplet.
+The same values as in capshaw-dashboard, mandate and mhs work here. No registry token is needed: the deploy job logs the droplet in to GHCR with the workflow's own short-lived `GITHUB_TOKEN` just long enough to pull the image, then logs out.
 
-### Manual deploy (emergency)
+### Moving over from the PM2 setup (one time)
+
+The container uses port 3030, so it can start while the old PM2 process still serves 3002:
+
+1. Add the three secrets above (if they aren't there already) and merge. Wait for the deploy job to go green.
+2. On the droplet, point nginx at the container: in `/etc/nginx/sites-available/app-hub` change `proxy_pass http://localhost:3002;` to `proxy_pass http://127.0.0.1:3030;` (or copy [`deploy/nginx/app-hub.conf`](deploy/nginx/app-hub.conf)), then `sudo nginx -t && sudo systemctl reload nginx`. The existing certbot lines stay.
+3. Check https://apps.jblairkiel.com, then stop the old process: `pm2 delete app-hub && pm2 save`. `/var/www/app-hub` is no longer used.
+
+The container mounts `/etc/nginx` read-only to find hosts, and `~/apps/app-hub/data` read-only for the optional apps file.
+
+### Running the image yourself
 
 ```bash
-ssh user@your-droplet
-cd /var/www/app-hub
-git pull origin main
-npm ci --omit=dev
-cd client && npm ci && npm run build && cd ..
-pm2 restart app-hub
+docker compose up -d --build     # http://127.0.0.1:3030
 ```
 
 ---
 
 ## Environment Variables
 
-| Variable | Required | Description |
+| Variable | Default | Description |
 |---|---|---|
-| `PORT` | No | API port (default `3002`) |
-| `HEALTH_CHECK_INTERVAL_MS` | No | How often to ping each app, in ms (default `60000`) |
-| `NODE_ENV` | Production only | Set to `production` to serve the React build |
+| `PORT` | `3002` (`3000` in the container) | Port the server listens on |
+| `HEALTH_CHECK_INTERVAL_MS` | `60000` | How often to ping each app, in ms |
+| `NODE_ENV` | — | `production` serves the React build |
+| `APPS_FILE` | unset (`/data/apps.json` in compose) | Optional second apps file that adds, overrides or hides entries |
+| `NGINX_SITES_DIR` | unset (`/etc/nginx/sites-enabled` in compose) | Folder of nginx sites to discover hosts from |
+| `DISCOVERY_DOMAINS` | `jblairkiel.com` | Comma list of domains whose hosts are discovered |
+| `DISCOVERY_EXCLUDE` | unset (`apps.jblairkiel.com,www.jblairkiel.com` in compose) | Comma list of hosts never to add |
+| `APPHUB_PORT` | `3030` | Compose only: loopback port nginx proxies to |

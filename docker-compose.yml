@@ -1,0 +1,45 @@
+# app-hub as a container.
+#
+#   docker compose up -d --build          # on a laptop
+#
+# On the droplet it is not built: CI publishes the image and the deploy pulls it.
+#
+#   APPHUB_IMAGE=ghcr.io/jblairkiel/app-hub:<sha> docker compose pull && docker compose up -d --no-build
+#
+# Where the list of apps comes from (all re-read on every page load and on Refresh, so no
+# rebuild or restart is needed):
+#   - server/data/apps.json, baked into the image (edit it in the repo).
+#   - ./data/apps.json next to this file on the droplet, if it exists: adds apps, or
+#     overrides/hides ones from the repo, matched by "id". See README.
+#   - Every server_name in the droplet's nginx sites. Hosts under DISCOVERY_DOMAINS that
+#     no entry covers show up under "New on the server".
+# nginx on the droplet terminates HTTPS for apps.jblairkiel.com and proxies to the
+# loopback port below.
+services:
+  app:
+    build:
+      context: .
+    image: ${APPHUB_IMAGE:-app-hub:latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HEALTH_CHECK_INTERVAL_MS: ${HEALTH_CHECK_INTERVAL_MS:-60000}
+      APPS_FILE: /data/apps.json
+      NGINX_SITES_DIR: /etc/nginx/sites-enabled
+      DISCOVERY_DOMAINS: ${DISCOVERY_DOMAINS:-jblairkiel.com}
+      DISCOVERY_EXCLUDE: ${DISCOVERY_EXCLUDE:-apps.jblairkiel.com,www.jblairkiel.com}
+    volumes:
+      - ./data:/data:ro
+      # Read-only, and mounted at the same path so sites-enabled symlinks still resolve.
+      # Only server_name lines are read. If the folder is missing, discovery just finds nothing.
+      - /etc/nginx:/etc/nginx:ro
+    ports:
+      - "127.0.0.1:${APPHUB_PORT:-3030}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
