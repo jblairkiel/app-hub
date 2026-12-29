@@ -30,5 +30,29 @@
     "description": "Plan and project retirement savings and income.",
     "category": "Finance",
     "icon": "💰"
+  },
+  {
+    "id": "mandate",
+    "name": "Mandate",
+    "url": "https://polgame.jblairkiel.com",
+    "description": "A US politics simulator: run a campaign, make the calls, and watch the polls move.",
+    "category": "Games",
+    "icon": "🗳️"
+  },
+  {
+    "id": "mhs-map",
+    "name": "Monrovia High School Map",
+    "url": "https://mhs.jblairkiel.com",
+    "description": "Map of possible Monrovia high school sites against parcels and school district lines.",
+    "category": "Community",
+    "icon": "🗺️"
+  },
+  {
+    "id": "x-ai-detector",
+    "name": "X AI Detector",
+    "url": "https://x.jblairkiel.com",
+    "description": "Flags posts on an X timeline that look AI-written.",
+    "category": "Utilities",
+    "icon": "🤖"
   }
 ]

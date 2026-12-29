@@ -24,3 +24,49 @@ describe('GET /api/apps', () => {
     }
   });
 });
+
+describe('POST /api/apps/refresh', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { resetRefreshCooldown } = require('../routes/apps');
+  const realFetch = global.fetch;
+  let dir;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'app-hub-refresh-'));
+    process.env.APPS_FILE = path.join(dir, 'apps.json');
+    global.fetch = jest.fn(async (url) => ({ ok: !String(url).includes('down') }));
+    resetRefreshCooldown();
+  });
+
+  afterEach(() => {
+    delete process.env.APPS_FILE;
+    global.fetch = realFetch;
+  });
+
+  it('picks up an app added on the server and checks its status right away', async () => {
+    fs.writeFileSync(
+      process.env.APPS_FILE,
+      JSON.stringify([
+        { id: 'fresh', name: 'Fresh', url: 'https://fresh.jblairkiel.com', description: 'd', category: 'New' },
+        { id: 'down', name: 'Down', url: 'https://down.jblairkiel.com', description: 'd', category: 'New' },
+      ])
+    );
+
+    const res = await request(buildApp()).post('/api/apps/refresh');
+
+    expect(res.status).toBe(200);
+    const byId = Object.fromEntries(res.body.map((a) => [a.id, a]));
+    expect(byId.fresh.status).toBe('online');
+    expect(byId.down.status).toBe('offline');
+    expect(byId['kiel-consulting']).toBeDefined();
+  });
+
+  it('does not ping every app again within the cooldown', async () => {
+    await request(buildApp()).post('/api/apps/refresh');
+    const calls = global.fetch.mock.calls.length;
+    await request(buildApp()).post('/api/apps/refresh');
+    expect(global.fetch.mock.calls.length).toBe(calls);
+  });
+});
