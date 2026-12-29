@@ -115,17 +115,20 @@ jobs:
     needs: [test, image]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: production
       url: https://apps.jblairkiel.com
     env:
-      HAS_SECRETS: ${{ secrets.DO_HOST != '' && secrets.DO_SSH_KEY != '' && secrets.GHCR_TOKEN != '' }}
+      HAS_SECRETS: ${{ secrets.DO_HOST != '' && secrets.DO_USER != '' && secrets.DO_SSH_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
       - name: Check the deploy secrets
         if: env.HAS_SECRETS != 'true'
         run: |
-          echo "::warning::Deploy skipped: add DO_HOST, DO_USER, DO_SSH_KEY, GHCR_USER and GHCR_TOKEN to this repo's Actions secrets (see README)."
+          echo "::warning::Deploy skipped: add DO_HOST, DO_USER and DO_SSH_KEY to this repo's Actions secrets (see README)."
       - name: Copy the compose file to the droplet
         if: env.HAS_SECRETS == 'true'
         uses: appleboy/scp-action@v1.0.0
@@ -140,13 +143,15 @@ jobs:
         uses: appleboy/ssh-action@v1.2.5
         env:
           IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          GHCR_USER: ${{ secrets.GHCR_USER }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          # The job's own short-lived token (packages: read) pulls the image, so no
+          # registry secret is needed. It stops working when this job ends.
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.DO_HOST }}
           username: ${{ secrets.DO_USER }}
           key: ${{ secrets.DO_SSH_KEY }}
-          envs: IMAGE,GHCR_USER,GHCR_TOKEN
+          envs: IMAGE,REGISTRY_USER,REGISTRY_TOKEN
           script: |
             set -e
             cd ~/apps/app-hub
@@ -155,12 +160,16 @@ jobs:
               echo "::error::Docker is not reachable for this user. See README."
               exit 1
             fi
-            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             previous=$(docker inspect --format='{{.Config.Image}}' "$(docker compose ps -q app 2>/dev/null)" 2>/dev/null || echo "")
             echo "currently running: ${previous:-nothing}"
             echo "deploying:         $IMAGE"
             export APPHUB_IMAGE="$IMAGE"
-            docker compose pull app
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
+            pulled=1
+            docker compose pull app || pulled=0
+            # Don't leave the job token in ~/.docker/config.json; it expires anyway.
+            docker logout ghcr.io >/dev/null 2>&1 || true
+            [ "$pulled" = "1" ] || { echo "::error::Could not pull $IMAGE"; exit 1; }
             started=1
             docker compose up -d --no-build app || started=0
             healthy=0

@@ -134,16 +134,14 @@ Every push to `main`:
 | `DO_HOST` | Droplet IP or hostname |
 | `DO_USER` | SSH username (must be able to run `docker`) |
 | `DO_SSH_KEY` | Full private key content |
-| `GHCR_USER` | GitHub username that can pull the image |
-| `GHCR_TOKEN` | Token with `read:packages` |
 
-The same values as in capshaw-dashboard, mandate and mhs work here.
+The same values as in capshaw-dashboard, mandate and mhs work here. No registry token is needed: the deploy job logs the droplet in to GHCR with the workflow's own short-lived `GITHUB_TOKEN` just long enough to pull the image, then logs out.
 
 ### Moving over from the PM2 setup (one time)
 
 The container uses port 3030, so it can start while the old PM2 process still serves 3002:
 
-1. Add the five secrets above and merge. Wait for the deploy job to go green.
+1. Add the three secrets above (if they aren't there already) and merge. Wait for the deploy job to go green.
 2. On the droplet, point nginx at the container: in `/etc/nginx/sites-available/app-hub` change `proxy_pass http://localhost:3002;` to `proxy_pass http://127.0.0.1:3030;` (or copy [`deploy/nginx/app-hub.conf`](deploy/nginx/app-hub.conf)), then `sudo nginx -t && sudo systemctl reload nginx`. The existing certbot lines stay.
 3. Check https://apps.jblairkiel.com, then stop the old process: `pm2 delete app-hub && pm2 save`. `/var/www/app-hub` is no longer used.
 
